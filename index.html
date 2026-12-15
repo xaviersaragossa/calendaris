@@ -62,6 +62,7 @@
   .chip { display:block; font-size:.75rem; padding:.1rem .35rem; margin-bottom:2px; border-radius:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .more { font-size:.75rem; color:var(--accent); background:none; border:0; padding:0; cursor:pointer; }
   .chip, .ev { cursor:pointer; }
+  .chip.ro, .ev.ro { cursor:default; }
   .cal-grid.week .cell { min-height:340px; }
   .cal-grid.week .chip { white-space:normal; }
   .cell.can-new { cursor:pointer; }
@@ -284,7 +285,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -300,6 +301,8 @@
   const hidden = new Set(), expanded = new Set();
   const pop = $("#pop");
   let popTimer = null, pinned = false, popEl = null;
+  // Amb ratolí: el detall surt en passar-hi per sobre i el clic edita. En pantalles tàctils (sense "hover"): tocar mostra el detall, amb botó Edita.
+  const canHover = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
   let editing = null, origDesc = "", editAllowed = false, repApplies = true, repKeep = false;
   let formTz = Intl.DateTimeFormat().resolvedOptions().timeZone;   // zona horària de l'esdeveniment que s'està editant
 
@@ -463,7 +466,7 @@
         const col = safeColor(e._cal.backgroundColor);
         const time = e.start.dateTime && span[0].getTime() === t ? hm(e.start.dateTime) + " " : "";
         const name = e.summary || "(sense títol)";
-        html += `<span class="chip" tabindex="0" data-ev="${e._i}" style="background:${col};color:${textOn(col)}">${esc(time + name)}</span>`;
+        html += `<span class="chip${editAllowed && canEditEvent(e) ? "" : " ro"}" tabindex="0" data-ev="${e._i}" style="background:${col};color:${textOn(col)}">${esc(time + name)}</span>`;
       }
       if (list.length > limit) {
         html += `<button class="more" data-day="${key}">${open ? "mostra menys" : "+" + (list.length - limit) + " més"}</button>`;
@@ -564,7 +567,7 @@
       const when = e.start.dateTime ? `${hm(e.start.dateTime)} – ${hm(e.end.dateTime)}` : "Tot el dia";
       const link = (e.htmlLink || "").startsWith("https://www.google.com/calendar")
         ? ` · <a href="${esc(e.htmlLink)}" target="_blank" rel="noopener">Obre</a>` : "";
-      html += `<div class="ev" tabindex="0" data-ev="${e._i}">
+      html += `<div class="ev${editAllowed && canEditEvent(e) ? "" : " ro"}" tabindex="0" data-ev="${e._i}">
         <span class="bar" style="background:${safeColor(e._cal.backgroundColor)}"></span>
         <span class="when">${esc(when)}</span>
         <div><div class="title">${esc(e.summary || "(sense títol)")}</div>
@@ -606,7 +609,13 @@
 
   $("#events").onclick = (ev) => {
     const el = evEl(ev.target);
-    if (el && !ev.target.closest("a")) { togglePop(el); return; }   // clic/tocar: obre o tanca el detall
+    if (el && !ev.target.closest("a")) {
+      const e = events[+el.dataset.ev];
+      if (canHover && e && editAllowed && canEditEvent(e)) { hidePop(true); openForm(e); }   // ratolí: el clic obre l'edició
+      else if (canHover) showPop(el, true);                                                   // sense permís d'edició: el clic fixa el detall
+      else togglePop(el);                                                                     // tàctil: tocar obre o tanca el detall
+      return;
+    }
     const k = ev.target.dataset && ev.target.dataset.day;
     if (k) { expanded.has(k) ? expanded.delete(k) : expanded.add(k); render(); return; }
     const cell = ev.target.closest("[data-new]");   // clic en un dia buit: nou esdeveniment aquell dia
@@ -622,6 +631,18 @@
     const el = evEl(ev.target);
     if (el && ev.target === el && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); togglePop(el); }
   });
+  // Amb ratolí, el detall surt en passar-hi per sobre; es manté obert si hi mous el ratolí (per clicar-hi els enllaços)
+  if (canHover) {
+    $("#events").addEventListener("mouseover", (ev) => {
+      const el = evEl(ev.target);
+      if (!el || pinned) return;
+      clearTimeout(popTimer);
+      if (popEl !== el || pop.hidden) showPop(el, false);
+    });
+    $("#events").addEventListener("mouseout", (ev) => { if (evEl(ev.target)) hidePop(); });
+    pop.addEventListener("mouseenter", () => clearTimeout(popTimer));
+    pop.addEventListener("mouseleave", () => hidePop());
+  }
   document.addEventListener("click", (ev) => { if (!ev.target.closest("#pop, [data-ev]")) hidePop(true); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hidePop(true); });
   window.addEventListener("scroll", (ev) => { if (!pop.contains(ev.target)) hidePop(true); }, true);
