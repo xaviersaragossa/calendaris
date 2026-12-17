@@ -62,7 +62,22 @@
   .chip { display:block; font-size:.75rem; padding:.1rem .35rem; margin-bottom:2px; border-radius:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .more { font-size:.75rem; color:var(--accent); background:none; border:0; padding:0; cursor:pointer; }
   .chip, .ev { cursor:pointer; }
-  .chip.ro, .ev.ro { cursor:default; }
+  .chip.ro, .ev.ro, .tb.ro { cursor:default; }
+  /* Vista d'una setmana per hores (HOUR_H = 48px a JS: mantenir-ho igual) */
+  .tg { overflow:auto; max-height:75vh; margin-top:.5rem; border:1px solid var(--line); border-radius:8px; }
+  .tgrid { display:grid; grid-template-columns:56px repeat(7, minmax(110px, 1fr)); min-width:820px; }
+  .tg-h { position:sticky; top:0; z-index:4; height:34px; line-height:34px; text-align:center; font-weight:700; font-size:.8rem; text-transform:capitalize; background:var(--card); border-bottom:1px solid var(--line); border-left:1px solid var(--line); }
+  .tg-h.today { color:var(--accent); }
+  .tg-ad { position:sticky; top:34px; z-index:4; min-height:28px; padding:2px; background:var(--card); border-bottom:1px solid var(--line); border-left:1px solid var(--line); }
+  .tg-c { border-left:0; }
+  .tg-lbl { font-size:.7rem; color:var(--muted); text-align:right; padding:6px 6px 0 0; }
+  .tg-gut { position:relative; height:1152px; }
+  .tg-gut span { position:absolute; right:6px; font-size:.7rem; color:var(--muted); }
+  .tcol { position:relative; height:1152px; border-left:1px solid var(--line); background-image:linear-gradient(var(--line) 1px, transparent 1px); background-size:100% 48px; }
+  .tcol.today { background-color:rgba(26,115,232,.06); }
+  .tcol.can-new { cursor:cell; }
+  .tb { position:absolute; z-index:1; padding:1px 4px; border-radius:4px; font-size:.72rem; line-height:1.25; overflow:hidden; cursor:pointer; box-shadow:0 0 0 1px var(--card); }
+  .now { position:absolute; left:0; right:0; height:2px; background:#ea4335; z-index:2; pointer-events:none; }
   .cal-grid.week .cell { min-height:340px; }
   .cal-grid.week .chip { white-space:normal; }
   .cell.can-new { cursor:pointer; }
@@ -285,7 +300,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -537,6 +552,99 @@
     if (now) close(); else popTimer = setTimeout(close, 150);
   }
 
+  // ----- Vista d'una setmana per hores -----
+  const HOUR_H = 48;   // alçada d'una hora en píxels; ha de coincidir amb el CSS (.tg-gut, .tcol)
+  let lastWeekKey = null;
+
+  // Reparteix els esdeveniments d'un dia que se solapen en columnes (un al costat de l'altre)
+  function layoutDay(segs) {
+    segs.sort((a, b) => a.s - b.s || b.en - a.en);
+    let cluster = [], clusterEnd = -1;
+    const flush = () => {
+      const colEnd = [];
+      for (const sg of cluster) {
+        let c = colEnd.findIndex((end) => end <= sg.s);
+        if (c < 0) { c = colEnd.length; colEnd.push(0); }
+        colEnd[c] = sg.en; sg.col = c;
+      }
+      for (const sg of cluster) sg.n = colEnd.length;
+    };
+    for (const sg of segs) {
+      if (cluster.length && sg.s >= clusterEnd) { flush(); cluster = []; clusterEnd = -1; }
+      cluster.push(sg); clusterEnd = Math.max(clusterEnd, sg.en);
+    }
+    if (cluster.length) flush();
+    return segs;
+  }
+
+  // Hora a la qual s'ha de desplaçar la vista en obrir-la: l'hora actual, o la del primer esdeveniment, o les 7:00
+  function weekScrollTop() {
+    const now = new Date(), inWeek = gridStart && now >= gridStart && now < addDays(gridStart, 7);
+    let h = 7;
+    if (inWeek) h = Math.max(0, now.getHours() - 2);
+    else {
+      const hs = events.filter((e) => e.start.dateTime && !hidden.has(e._cal.id)).map((e) => new Date(e.start.dateTime).getHours());
+      if (hs.length) h = Math.max(0, Math.min(...hs) - 1);
+    }
+    return h * HOUR_H;
+  }
+
+  function weekHTML() {
+    if (!gridStart) return "";
+    const hm = (d) => d.toLocaleTimeString("ca", { hour: "2-digit", minute: "2-digit" });
+    const days = [...Array(7)].map((_, i) => addDays(gridStart, i));
+    const vis = events.filter((e) => !hidden.has(e._cal.id));
+    const todayT = midnight(new Date()).getTime(), now = new Date();
+    const canNew = editAllowed && calendars.some(canWrite);
+    const ro = (e) => (editAllowed && canEditEvent(e) ? "" : " ro");
+
+    let html = '<div class="tg"><div class="tgrid"><div class="tg-h tg-c"></div>';
+    for (const d of days) {
+      html += `<div class="tg-h${d.getTime() === todayT ? " today" : ""}">${esc(d.toLocaleDateString("ca", { weekday: "short", day: "numeric" }))}</div>`;
+    }
+    // Fila "tot el dia"
+    html += '<div class="tg-ad tg-c tg-lbl">tot el dia</div>';
+    for (const d of days) {
+      const t = d.getTime();
+      const list = vis.filter((e) => !e.start.dateTime).map((e) => ({ e, span: daySpan(e) }))
+        .filter((x) => x.span[0].getTime() <= t && t <= x.span[1].getTime());
+      html += `<div class="tg-ad${canNew ? " can-new" : ""}"${canNew ? ` data-new="${t}"` : ""}>`;
+      for (const { e } of list) {
+        const col = safeColor(e._cal.backgroundColor);
+        html += `<span class="chip${ro(e)}" tabindex="0" data-ev="${e._i}" style="background:${col};color:${textOn(col)}">${esc(e.summary || "(sense títol)")}</span>`;
+      }
+      html += "</div>";
+    }
+    // Cos: columna d'hores i una columna per dia
+    html += '<div class="tg-gut">';
+    for (let h = 1; h < 24; h++) html += `<span style="top:${h * HOUR_H - 7}px">${String(h).padStart(2, "0")}:00</span>`;
+    html += "</div>";
+    for (const d of days) {
+      const t = d.getTime(), dayEnd = addDays(d, 1), segs = [];
+      for (const e of vis) {
+        if (!e.start.dateTime) continue;
+        const s = new Date(e.start.dateTime), en = new Date(e.end.dateTime);
+        const overlaps = s < dayEnd && en > d, point = s.getTime() === en.getTime() && s >= d && s < dayEnd;
+        if (!overlaps && !point) continue;
+        const a = s >= d ? s.getHours() * 60 + s.getMinutes() : 0;                       // si va començar un dia abans, des de les 00:00
+        let b = en >= dayEnd ? 1440 : (en > d ? en.getHours() * 60 + en.getMinutes() : 0); // si acaba un altre dia, fins a les 24:00
+        if (b <= a) b = Math.min(1440, a + 30);
+        segs.push({ e, s: a, en: b, first: s >= d });
+      }
+      layoutDay(segs);
+      html += `<div class="tcol${t === todayT ? " today" : ""}${canNew ? " can-new" : ""}"${canNew ? ` data-hnew="${t}"` : ""}>`;
+      for (const sg of segs) {
+        const col = safeColor(sg.e._cal.backgroundColor), w = 100 / sg.n;
+        const top = sg.s / 60 * HOUR_H, h = Math.max((sg.en - sg.s) / 60 * HOUR_H - 2, 16);
+        const range = h >= 34 && sg.first ? `<div>${esc(hm(new Date(sg.e.start.dateTime)))}–${esc(hm(new Date(sg.e.end.dateTime)))}</div>` : "";
+        html += `<div class="tb${ro(sg.e)}" tabindex="0" data-ev="${sg.e._i}" style="top:${top}px;height:${h}px;left:${sg.col * w}%;width:calc(${w}% - 2px);background:${col};color:${textOn(col)}"><b>${esc(sg.e.summary || "(sense títol)")}</b>${range}</div>`;
+      }
+      if (t === todayT) html += `<div class="now" style="top:${(now.getHours() * 60 + now.getMinutes()) / 60 * HOUR_H}px"></div>`;
+      html += "</div>";
+    }
+    return html + "</div></div>";
+  }
+
   function render() {
     hidePop(true);
     $("#btn-new").hidden = !(editAllowed && calendars.some(canWrite));
@@ -548,7 +656,17 @@
       </label></li>`).join("") || '<li class="muted">No tens cap calendari activat.</li>';
 
     $("#ev-title").textContent = view !== "list" ? gridTitle() : "Propers esdeveniments";
-    if (view !== "list") { $("#events").innerHTML = gridHTML(); return; }
+    if (view !== "list") {
+      const box = $("#events"), q = (sel) => (box.querySelector ? box.querySelector(sel) : null);
+      const old = view === "week" ? q(".tg") : null;
+      const keep = old && lastWeekKey === toDay(gridStart || new Date()) ? old.scrollTop : null;   // en amagar/mostrar calendaris no es perd el desplaçament
+      box.innerHTML = view === "week" ? weekHTML() : gridHTML();
+      if (view === "week") {
+        const tg = q(".tg");
+        if (tg) { tg.scrollTop = keep != null ? keep : weekScrollTop(); lastWeekKey = toDay(gridStart); }
+      }
+      return;
+    }
 
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const dayKey = (ms) => { const d = new Date(Math.max(ms, today.getTime())); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -618,6 +736,12 @@
     }
     const k = ev.target.dataset && ev.target.dataset.day;
     if (k) { expanded.has(k) ? expanded.delete(k) : expanded.add(k); render(); return; }
+    const hcol = ev.target.closest("[data-hnew]");   // clic en una franja de la vista per hores: nou esdeveniment a aquella hora
+    if (hcol && editAllowed) {
+      const y = ev.clientY - hcol.getBoundingClientRect().top;
+      openForm(null, new Date(+hcol.dataset.hnew), Math.min(23, Math.max(0, Math.floor(y / HOUR_H))));
+      return;
+    }
     const cell = ev.target.closest("[data-new]");   // clic en un dia buit: nou esdeveniment aquell dia
     if (cell && editAllowed) openForm(null, new Date(+cell.dataset.new));
   };
@@ -657,7 +781,7 @@
   // Només els esdeveniments normals es poden editar (no aniversaris, ubicació de treball, etc.)
   const canEditEvent = (e) => canWrite(e._cal) && (!e.eventType || e.eventType === "default");
 
-  function openForm(e, day) {
+  function openForm(e, day, hour) {
     const writable = calendars.filter(canWrite);
     if (!editAllowed || !writable.length) return;
     editing = e || null;
@@ -681,7 +805,8 @@
       };
     } else {
       const now = new Date(), s = new Date(day || now);
-      if (day && toDay(day) !== toDay(now)) s.setHours(9, 0, 0, 0);        // un altre dia: a les 9:00
+      if (day && hour != null) s.setHours(hour, 0, 0, 0);                  // franja horària triada
+      else if (day && toDay(day) !== toDay(now)) s.setHours(9, 0, 0, 0);        // un altre dia: a les 9:00
       else { s.setTime(now.getTime()); s.setMinutes(0, 0, 0); s.setHours(s.getHours() + 1); }   // avui: propera hora
       f = { allday: false, summary: "", loc: "", desc: "", start: toLocal(s), end: toLocal(new Date(s.getTime() + 36e5)) };
     }
