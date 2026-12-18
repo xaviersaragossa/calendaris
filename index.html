@@ -308,7 +308,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -768,12 +768,20 @@
   }
 
   $("#btn-goto").onclick = () => openGoto();
-  gotoInput.addEventListener("change", () => {
+  // La vista salta en el mateix moment de triar el dia (esdeveniment "input"), sense esperar que es premi Intro ni que es tanqui el calendari.
+  // "change" fa de xarxa de seguretat. Com que el camp es buida en aplicar-se, el segon esdeveniment del mateix gest es descarta.
+  function applyGoto(fromInput) {
     const v = gotoInput.value;
+    if (!v) return;
+    if (fromInput && gotoInput.classList.contains("show")) return;   // al camp visible (escrit a mà) s'espera a "change", per no saltar mentre s'escriu
     gotoInput.value = "";
     gotoInput.classList.remove("show");
-    if (v) pickDate(parseDay(v));
-  });
+    gotoInput.blur();                                                // tanca el calendari del navegador si encara és obert
+    gotoInput.disabled = true; setTimeout(() => { gotoInput.disabled = false; }, 0);
+    pickDate(parseDay(v));
+  }
+  gotoInput.addEventListener("input", () => applyGoto(true));
+  gotoInput.addEventListener("change", () => applyGoto(false));
   gotoInput.addEventListener("blur", () => setTimeout(() => gotoInput.classList.remove("show"), 200));
   const evEl = (t) => (t && t.closest ? t.closest("[data-ev]") : null);
 
