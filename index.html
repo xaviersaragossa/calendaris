@@ -63,6 +63,17 @@
   .more { font-size:.75rem; color:var(--accent); background:none; border:0; padding:0; cursor:pointer; }
   .chip, .ev { cursor:pointer; }
   .chip.ro, .ev.ro, .tb.ro { cursor:default; }
+  #goto-pop { position:fixed; z-index:50; width:272px; max-width:92vw; padding:.75rem; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+  #goto-pop .gh { display:flex; justify-content:space-between; align-items:center; margin-bottom:.4rem; }
+  #goto-pop .gh strong { text-transform:capitalize; font-size:.9rem; }
+  #goto-pop .gh button { padding:.2rem .6rem; }
+  #goto-pop .g { display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; }
+  #goto-pop .wdh { text-align:center; color:var(--muted); font-size:.7rem; }
+  #goto-pop .cd { padding:.35rem 0; }
+  #goto-pop .cd.today { outline:2px solid var(--accent); outline-offset:-2px; }
+  #goto-pop .cd.inview { background:var(--soft); }
+  #goto-pop .gf { margin-top:.5rem; text-align:center; }
+  #goto-pop .gf button { padding:.25rem .9rem; font-size:.8rem; }
   /* Vista d'una setmana per hores (HOUR_H = 48px a JS: mantenir-ho igual) */
   .tg { overflow:auto; max-height:75vh; margin-top:.5rem; border:1px solid var(--line); border-radius:8px; }
   .tgrid { display:grid; grid-template-columns:56px repeat(7, minmax(110px, 1fr)); min-width:820px; }
@@ -171,6 +182,7 @@
     <div class="head">
       <h2 id="ev-title">Propers esdeveniments</h2>
       <div class="tools">
+        <button id="btn-goto" class="sec" type="button" aria-haspopup="dialog" aria-expanded="false">Cerca dia</button>
         <button id="btn-new" hidden>+ Nou esdeveniment</button>
         <div class="seg">
           <button id="v-week">1 setmana</button>
@@ -194,6 +206,8 @@
 </main>
 
 <footer class="foot">Calendaris Pere Relats · <a href="privacy.html">Política de privadesa / Privacy policy</a></footer>
+
+<div id="goto-pop" hidden role="dialog" aria-label="Cerca un dia"></div>
 
 <div id="pop" hidden role="dialog" aria-label="Detall de l'esdeveniment"></div>
 
@@ -300,7 +314,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -313,6 +327,7 @@
 
   let tokenClient = null, token = null, calendars = [], events = [];
   let view = "grid", weekOffset = 0, monthOffset = 0, gridStart = null;
+  let gridRolling = true, listStart = null;   // 5 setmanes: començar per la setmana actual; llista: començar en una data triada
   const hidden = new Set(), expanded = new Set();
   const pop = $("#pop");
   let popTimer = null, pinned = false, popEl = null;
@@ -366,7 +381,7 @@
 
   function signOut() {
     if (token) google.accounts.oauth2.revoke(token, () => {});
-    token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0;
+    token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null;
     showMsg("");
     setSignedIn(false);
   }
@@ -402,10 +417,10 @@
 
       let min, max;
       if (view !== "list") {
-        gridStart = view === "week" ? weekStart(weekOffset) : (monthOffset === 0 ? weekStart(0) : monthGridStart(monthOffset));
+        gridStart = view === "week" ? weekStart(weekOffset) : (gridRolling ? weekStart(0) : monthGridStart(monthOffset));
         min = gridStart; max = addDays(gridStart, view === "week" ? 7 : 35);
       } else {
-        min = new Date(); max = new Date(Date.now() + (+$("#days").value) * 864e5);
+        min = listStart ? new Date(listStart) : new Date(); max = new Date(min.getTime() + (+$("#days").value) * 864e5);
       }
       const params = {
         timeMin: min.toISOString(), timeMax: max.toISOString(),
@@ -655,7 +670,7 @@
         <span>${esc(c.summaryOverride || c.summary)}${canWrite(c) ? "" : ' <span class="muted small">(només lectura)</span>'}</span>
       </label></li>`).join("") || '<li class="muted">No tens cap calendari activat.</li>';
 
-    $("#ev-title").textContent = view !== "list" ? gridTitle() : "Propers esdeveniments";
+    $("#ev-title").textContent = view !== "list" ? gridTitle() : (listStart ? "Esdeveniments des del " + listStart.toLocaleDateString("ca") : "Propers esdeveniments");
     if (view !== "list") {
       const box = $("#events"), q = (sel) => (box.querySelector ? box.querySelector(sel) : null);
       const old = view === "week" ? q(".tg") : null;
@@ -669,7 +684,8 @@
     }
 
     const today = new Date(); today.setHours(0, 0, 0, 0);
-    const dayKey = (ms) => { const d = new Date(Math.max(ms, today.getTime())); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const base = listStart ? listStart.getTime() : today.getTime();
+    const dayKey = (ms) => { const d = new Date(Math.max(ms, base)); d.setHours(0, 0, 0, 0); return d.getTime(); };
     const dayLabel = (k) => {
       const diff = Math.round((k - today.getTime()) / 864e5);
       const txt = new Date(k).toLocaleDateString("ca", { weekday: "long", day: "numeric", month: "long" });
@@ -720,9 +736,77 @@
   $("#v-grid").onclick = () => setView("grid");
   $("#v-list").onclick = () => setView("list");
   // Vista d'1 setmana: avança/retrocedeix setmana a setmana. Vista de 5 setmanes: mes a mes.
-  $("#nav-prev").onclick = () => { if (view === "week") weekOffset--; else monthOffset--; load(); };
-  $("#nav-next").onclick = () => { if (view === "week") weekOffset++; else monthOffset++; load(); };
-  $("#nav-today").onclick = () => { weekOffset = 0; monthOffset = 0; load(); };
+  $("#nav-prev").onclick = () => { if (view === "week") weekOffset--; else { monthOffset--; gridRolling = monthOffset === 0; } load(); };
+  $("#nav-next").onclick = () => { if (view === "week") weekOffset++; else { monthOffset++; gridRolling = monthOffset === 0; } load(); };
+  $("#nav-today").onclick = () => { goToday(); };
+
+  // ----- "Cerca dia": calendari per anar ràpidament a una data -----
+  const gotoPop = $("#goto-pop");
+  let gotoBase = null;   // primer dia del mes que mostra el calendari
+  const dayDiff = (a, b) => Math.round((Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) - Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())) / 864e5);
+
+  function goToday() { weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null; closeGoto(); load(); }
+
+  // Navega fins que la vista actual mostri el dia triat
+  function pickDate(d) {
+    const t = midnight(new Date());
+    if (view === "week") {
+      weekOffset = Math.round(dayDiff(addDays(d, -((d.getDay() + 6) % 7)), weekStart(0)) / 7);
+    } else if (view === "grid") {
+      let off = (d.getFullYear() - t.getFullYear()) * 12 + d.getMonth() - t.getMonth();
+      if (dayDiff(d, monthGridStart(off)) >= 35) off++;   // els últims dies d'un mes de 6 files surten a la quadrícula del mes següent
+      monthOffset = off; gridRolling = false;
+    } else {
+      listStart = dayDiff(d, t) === 0 ? null : d;
+    }
+    closeGoto();
+    load();
+  }
+
+  function renderGoto() {
+    const first = gotoBase, today = midnight(new Date());
+    const dim = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), off = (first.getDay() + 6) % 7;
+    const span = view === "week" ? 7 : 35, shown = view !== "list" && gridStart;
+    let html = `<div class="gh"><button type="button" class="sec" data-gm="-1" aria-label="Mes anterior">◀</button><strong>${esc(first.toLocaleDateString("ca", { month: "long", year: "numeric" }))}</strong><button type="button" class="sec" data-gm="1" aria-label="Mes següent">▶</button></div><div class="g">`;
+    html += WD_LABEL.map((l) => `<span class="wdh">${l}</span>`).join("");
+    for (let i = 0; i < off; i++) html += '<span class="cd blank"></span>';
+    for (let d = 1; d <= dim; d++) {
+      const day = new Date(first.getFullYear(), first.getMonth(), d);
+      const cls = ["cd", dayDiff(day, today) === 0 ? "today" : "", shown && dayDiff(day, gridStart) >= 0 && dayDiff(day, gridStart) < span ? "inview" : ""].filter(Boolean).join(" ");
+      html += `<button type="button" class="${cls}" data-gd="${toDay(day)}">${d}</button>`;
+    }
+    html += '</div><div class="gf"><button type="button" class="sec" data-gtoday="1">Avui</button></div>';
+    gotoPop.innerHTML = html;
+  }
+
+  function openGoto() {
+    hidePop(true);
+    const anchor = view === "list" ? (listStart || new Date()) : (gridStart ? addDays(gridStart, view === "week" ? 3 : 17) : new Date());
+    gotoBase = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+    renderGoto();
+    gotoPop.hidden = false;
+    $("#btn-goto").setAttribute("aria-expanded", "true");
+    const r = $("#btn-goto").getBoundingClientRect(), w = gotoPop.offsetWidth || 272;
+    gotoPop.style.left = Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) + "px";
+    gotoPop.style.top = (r.bottom + 6) + "px";
+  }
+  function closeGoto() {
+    if (gotoPop.hidden) return;
+    gotoPop.hidden = true;
+    $("#btn-goto").setAttribute("aria-expanded", "false");
+  }
+
+  $("#btn-goto").onclick = () => { if (gotoPop.hidden) openGoto(); else closeGoto(); };
+  gotoPop.addEventListener("click", (ev) => {
+    const m = ev.target.closest("[data-gm]"), d = ev.target.closest("[data-gd]"), t = ev.target.closest("[data-gtoday]");
+    if (m) { gotoBase = new Date(gotoBase.getFullYear(), gotoBase.getMonth() + (+m.dataset.gm), 1); renderGoto(); }
+    else if (d) pickDate(parseDay(d.dataset.gd));
+    else if (t) goToday();
+  });
+  document.addEventListener("click", (ev) => { if (!gotoPop.hidden && !ev.target.closest("#goto-pop, #btn-goto")) closeGoto(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeGoto(); });
+  window.addEventListener("scroll", (ev) => { if (!gotoPop.contains(ev.target)) closeGoto(); }, true);
+  window.addEventListener("resize", () => closeGoto());
   const evEl = (t) => (t && t.closest ? t.closest("[data-ev]") : null);
 
   $("#events").onclick = (ev) => {
