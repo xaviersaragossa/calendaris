@@ -63,10 +63,19 @@
   .more { font-size:.75rem; color:var(--accent); background:none; border:0; padding:0; cursor:pointer; }
   .chip, .ev { cursor:pointer; }
   .chip.ro, .ev.ro, .tb.ro { cursor:default; }
-  .gotowrap { position:relative; display:inline-block; }
-  /* El camp de data natiu queda sota el botó, invisible: només serveix perquè el navegador hi ancori el seu calendari */
-  #goto-date { position:absolute; left:0; top:100%; width:100%; height:1px; padding:0; border:0; opacity:0; pointer-events:none; }
-  #goto-date.show { right:0; left:auto; width:11rem; height:auto; padding:.4rem; opacity:1; pointer-events:auto; z-index:20; font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+  /* Mini calendari de la barra lateral (com el de Thunderbird) */
+  .mini { margin-bottom:1rem; padding-bottom:1rem; border-bottom:1px solid var(--line); }
+  .mini .mh { display:flex; align-items:center; justify-content:space-between; margin-bottom:.35rem; }
+  .mini .mh strong { text-transform:capitalize; font-size:.9rem; }
+  .mini .mh button { padding:.15rem .55rem; }
+  .mini .g { display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; }
+  .mini .wdh { text-align:center; color:var(--muted); font-size:.7rem; }
+  .mini .cd { padding:.3rem 0; font-size:.78rem; }
+  .mini .cd.out { color:var(--muted); opacity:.6; }
+  .mini .cd.inview { background:var(--soft); }
+  .mini .cd.today { outline:2px solid var(--accent); outline-offset:-2px; font-weight:700; }
+  .mini .mf { margin-top:.4rem; text-align:center; }
+  .mini .mf button { padding:.2rem .8rem; font-size:.78rem; }
   /* Vista d'una setmana per hores (HOUR_H = 48px a JS: mantenir-ho igual) */
   .tg { overflow:auto; max-height:75vh; margin-top:.5rem; border:1px solid var(--line); border-radius:8px; }
   .tgrid { display:grid; grid-template-columns:56px repeat(7, minmax(110px, 1fr)); min-width:820px; }
@@ -168,6 +177,7 @@
 
 <main id="app" hidden>
   <aside class="card">
+    <div id="mini" class="mini" aria-label="Calendari per anar a un dia"></div>
     <h2>Calendaris</h2>
     <ul id="cals"></ul>
   </aside>
@@ -175,10 +185,6 @@
     <div class="head">
       <h2 id="ev-title">Propers esdeveniments</h2>
       <div class="tools">
-        <span class="gotowrap">
-          <button id="btn-goto" class="sec" type="button">Cerca dia</button>
-          <input type="date" id="goto-date" tabindex="-1" aria-label="Cerca dia">
-        </span>
         <button id="btn-new" hidden>+ Nou esdeveniment</button>
         <div class="seg">
           <button id="v-week">1 setmana</button>
@@ -308,7 +314,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -416,6 +422,11 @@
       } else {
         min = listStart ? new Date(listStart) : new Date(); max = new Date(min.getTime() + (+$("#days").value) * 864e5);
       }
+      // Per al mini calendari: dies que s'estan veient i mes on centrar-lo
+      rangeStart = midnight(min);
+      rangeDays = view === "week" ? 7 : view === "grid" ? 35 : Math.max(1, +$("#days").value || 14);
+      const anchor = view === "list" ? min : (view === "grid" && gridRolling ? new Date() : addDays(gridStart, view === "week" ? 3 : 17));
+      miniBase = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
       const params = {
         timeMin: min.toISOString(), timeMax: max.toISOString(),
         singleEvents: "true", orderBy: "startTime", maxResults: view !== "list" ? "250" : "100",
@@ -656,6 +667,7 @@
 
   function render() {
     hidePop(true);
+    renderMini();
     $("#btn-new").hidden = !(editAllowed && calendars.some(canWrite));
     $("#cals").innerHTML = calendars.map((c, i) => `
       <li class="cal"><label>
@@ -734,8 +746,7 @@
   $("#nav-next").onclick = () => { if (view === "week") weekOffset++; else { monthOffset++; gridRolling = monthOffset === 0; } load(); };
   $("#nav-today").onclick = () => { goToday(); };
 
-  // ----- "Cerca dia": calendari natiu del navegador (el mateix del formulari, però només amb la data) -----
-  const gotoInput = $("#goto-date");
+  // ----- Anar a un dia: mini calendari de la barra lateral (com el de Thunderbird) -----
   const dayDiff = (a, b) => Math.round((Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) - Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())) / 864e5);
 
   function goToday() { weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null; load(); }
@@ -756,33 +767,30 @@
     load();
   }
 
-  function openGoto() {
-    hidePop(true);
-    gotoInput.value = "";   // buit, perquè qualsevol dia triat (també el d'avui) dispari el canvi
-    try {
-      if (typeof gotoInput.showPicker === "function") { gotoInput.showPicker(); return; }
-    } catch (_) { /* es prova el mètode alternatiu */ }
-    // Navegadors sense showPicker: es mostra el camp de data perquè l'usuari el triï amb el seu selector
-    gotoInput.classList.add("show");
-    gotoInput.focus();
+  // El mes que mostra el mini calendari segueix la vista principal (es fixa a load()); les fletxes del mini només passegen de mes sense canviar la vista
+  let miniBase = null, rangeStart = null, rangeDays = 0;
+
+  function renderMini() {
+    const today = midnight(new Date());
+    if (!miniBase) miniBase = new Date(today.getFullYear(), today.getMonth(), 1);
+    const first = miniBase, start = addDays(first, -((first.getDay() + 6) % 7));   // dilluns de la setmana que conté l'1
+    let html = `<div class="mh"><button type="button" class="sec" data-mm="-1" aria-label="Mes anterior">◀</button><strong>${esc(first.toLocaleDateString("ca", { month: "long", year: "numeric" }))}</strong><button type="button" class="sec" data-mm="1" aria-label="Mes següent">▶</button></div><div class="g">`;
+    html += WD_LABEL.map((l) => `<span class="wdh">${l}</span>`).join("");
+    for (let i = 0; i < 42; i++) {   // sempre 6 files, amb els dies dels mesos veïns en gris
+      const d = addDays(start, i), off = rangeStart ? dayDiff(d, rangeStart) : -1;
+      const cls = ["cd", d.getMonth() !== first.getMonth() ? "out" : "", off >= 0 && off < rangeDays ? "inview" : "", dayDiff(d, today) === 0 ? "today" : ""].filter(Boolean).join(" ");
+      html += `<button type="button" class="${cls}" data-md="${toDay(d)}">${d.getDate()}</button>`;
+    }
+    html += '</div><div class="mf"><button type="button" class="sec" data-mt="1">Avui</button></div>';
+    $("#mini").innerHTML = html;
   }
 
-  $("#btn-goto").onclick = () => openGoto();
-  // La vista salta en el mateix moment de triar el dia (esdeveniment "input"), sense esperar que es premi Intro ni que es tanqui el calendari.
-  // "change" fa de xarxa de seguretat. Com que el camp es buida en aplicar-se, el segon esdeveniment del mateix gest es descarta.
-  function applyGoto(fromInput) {
-    const v = gotoInput.value;
-    if (!v) return;
-    if (fromInput && gotoInput.classList.contains("show")) return;   // al camp visible (escrit a mà) s'espera a "change", per no saltar mentre s'escriu
-    gotoInput.value = "";
-    gotoInput.classList.remove("show");
-    gotoInput.blur();                                                // tanca el calendari del navegador si encara és obert
-    gotoInput.disabled = true; setTimeout(() => { gotoInput.disabled = false; }, 0);
-    pickDate(parseDay(v));
-  }
-  gotoInput.addEventListener("input", () => applyGoto(true));
-  gotoInput.addEventListener("change", () => applyGoto(false));
-  gotoInput.addEventListener("blur", () => setTimeout(() => gotoInput.classList.remove("show"), 200));
+  $("#mini").addEventListener("click", (ev) => {
+    const m = ev.target.closest("[data-mm]"), d = ev.target.closest("[data-md]"), t = ev.target.closest("[data-mt]");
+    if (m) { miniBase = new Date(miniBase.getFullYear(), miniBase.getMonth() + (+m.dataset.mm), 1); renderMini(); }
+    else if (d) pickDate(parseDay(d.dataset.md));
+    else if (t) goToday();
+  });
   const evEl = (t) => (t && t.closest ? t.closest("[data-ev]") : null);
 
   $("#events").onclick = (ev) => {
