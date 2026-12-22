@@ -28,6 +28,28 @@
   .about h3 { margin:1rem 0 .25rem; font-size:.95rem; }
   .about ul { list-style:disc; margin:0; padding-left:1.25rem; font-size:.9rem; }
   .about li { margin:.3rem 0; }
+  .tabs { display:flex; gap:.25rem; padding:.75rem 1.5rem 0; }
+  .tab { background:transparent; color:var(--muted); border-radius:8px 8px 0 0; padding:.5rem 1rem; border-bottom:2px solid transparent; }
+  .tab:hover { color:var(--text); }
+  .tab[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); font-weight:700; }
+  .tlists { list-style:none; margin:0; padding:0; }
+  .tl { width:100%; text-align:left; background:transparent; color:var(--text); border-radius:8px; padding:.45rem .6rem; font-size:.9rem; }
+  .tl:hover, .tl.on { background:var(--soft); color:var(--accent); }
+  .tnew, .tadd { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.75rem; }
+  .tnew input, .tadd input { flex:1; min-width:0; padding:.5rem; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  .tadd input[type=date] { flex:0 0 auto; }
+  .titems { list-style:none; margin:.75rem 0 0; padding:0; }
+  .trow { display:flex; gap:.75rem; align-items:flex-start; padding:.6rem 0; border-bottom:1px solid var(--line); }
+  .trow:last-child { border-bottom:0; }
+  .trow input[type=checkbox] { flex:none; width:1.1rem; height:1.1rem; margin-top:.2rem; cursor:pointer; }
+  .tmain { flex:1; min-width:0; }
+  .ttitle { font-weight:600; word-break:break-word; }
+  .trow.done .ttitle { font-weight:400; color:var(--muted); text-decoration:line-through; }
+  .tnotes { color:var(--muted); font-size:.85rem; white-space:pre-wrap; word-break:break-word; }
+  .tdue { display:inline-block; margin-top:.2rem; padding:.05rem .5rem; border-radius:999px; font-size:.75rem; background:var(--soft); color:var(--accent); }
+  .trow.od .tdue { background:var(--errbg); color:var(--err); }
+  .tconnect { padding:2rem 1rem; text-align:center; }
+  .tools .chk { display:flex; gap:.4rem; align-items:center; font-size:.85rem; }
   .foot { padding:1.5rem 1rem; text-align:center; color:var(--muted); font-size:.85rem; }
   #msg { margin:1rem 1.5rem 0; }
   #msg div { padding:.75rem 1rem; border-radius:8px; background:var(--soft); }
@@ -154,6 +176,11 @@
 
 <div id="msg" role="status"></div>
 
+<nav id="tabs" class="tabs" role="tablist" hidden>
+  <button type="button" class="tab" id="tab-cal" role="tab" aria-selected="true">Calendaris</button>
+  <button type="button" class="tab" id="tab-tasks" role="tab" aria-selected="false">Tasques</button>
+</nav>
+
 <section id="login" class="card center">
   <h2>Calendaris Pere Relats</h2>
   <p>Aplicació web per consultar i gestionar els teus calendaris de Google Calendar.</p>
@@ -165,11 +192,13 @@
       <li>Veure els esdeveniments dels calendaris que tens activats, en vista d'una setmana, de 5 setmanes o en llista, amb el color de cada calendari.</li>
       <li>Consultar el detall de cada esdeveniment: hora, lloc, descripció i enllaços.</li>
       <li>Crear, editar i esborrar esdeveniments, incloses les repeticions (diàries, setmanals, mensuals, anuals i personalitzades), als calendaris on tens permís d'edició.</li>
+      <li>Opcionalment, a la pestanya «Tasques», veure i gestionar les teves tasques de Google Tasks: crear-les, editar-les, completar-les i esborrar-les.</li>
     </ul>
     <h3>Permisos que demana</h3>
     <ul>
       <li><strong>Veure la llista de calendaris</strong> (<code>calendar.calendarlist.readonly</code>): per mostrar els teus calendaris i saber quins tens activats i quins pots editar.</li>
       <li><strong>Veure i editar esdeveniments</strong> (<code>calendar.events</code>): per mostrar els esdeveniments i permetre crear-los, editar-los i esborrar-los.</li>
+      <li><strong>Veure i gestionar les tasques</strong> (<code>tasks</code>), només si obres la pestanya «Tasques»: per mostrar les teves tasques i permetre crear-les, editar-les, completar-les i esborrar-les.</li>
     </ul>
     <p class="muted small">Calendaris Pere Relats's use and transfer to any other app of information received from Google APIs will adhere to <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
   </div>
@@ -206,6 +235,57 @@
     <div id="events"></div>
   </section>
 </main>
+
+<main id="tasks" hidden>
+  <aside class="card">
+    <h2>Llistes</h2>
+    <ul id="t-lists" class="tlists"></ul>
+    <form id="t-newlist-form" class="tnew">
+      <input type="text" id="t-newlist" placeholder="Nova llista" maxlength="100" aria-label="Nom de la nova llista">
+      <button type="submit" class="sec" aria-label="Crea la llista">+</button>
+    </form>
+  </aside>
+  <section class="card">
+    <div id="t-connect" class="tconnect" hidden>
+      <h2>Tasques</h2>
+      <p>Aquesta pestanya fa servir les teves tasques de Google Tasks, les mateixes que veus a Gmail i a Google Calendar. Per mostrar-les i editar-les, Google et demanarà permís.</p>
+      <button type="button" id="t-grant">Dóna accés a les tasques</button>
+      <p class="muted small">Només hi tens accés tu, amb el teu compte de Google. Les tasques no es desen enlloc més que a Google Tasks.</p>
+    </div>
+    <div id="t-ui" hidden>
+      <div class="head">
+        <h2 id="t-title">Tasques</h2>
+        <div class="tools">
+          <label class="chk"><input type="checkbox" id="t-showdone"> <span id="t-showdone-l">Mostra completades</span></label>
+          <button type="button" id="t-clear" class="sec" hidden>Esborra completades</button>
+        </div>
+      </div>
+      <form id="t-add" class="tadd">
+        <input type="text" id="t-new" placeholder="Afegeix una tasca…" maxlength="1024" aria-label="Títol de la tasca" required>
+        <input type="date" id="t-new-due" aria-label="Data límit (opcional)">
+        <button type="submit">Afegeix</button>
+      </form>
+      <ul id="t-items" class="titems"></ul>
+      <p id="t-empty" class="muted" hidden>No hi ha tasques en aquesta llista.</p>
+    </div>
+  </section>
+</main>
+
+<dialog id="tdlg">
+  <form id="td" autocomplete="off">
+    <h2>Editar tasca</h2>
+    <div id="td-err" class="ferr" hidden></div>
+    <label>Títol <input type="text" id="td-title" maxlength="1024" required></label>
+    <label>Notes <textarea id="td-notes" rows="4"></textarea></label>
+    <label>Data límit <input type="date" id="td-due"></label>
+    <div class="facts">
+      <button type="button" id="td-del" class="danger">Esborra</button>
+      <span class="grow"></span>
+      <button type="button" id="td-cancel" class="sec">Cancel·la</button>
+      <button type="submit" id="td-save">Desa</button>
+    </div>
+  </form>
+</dialog>
 
 <footer class="foot">Calendaris Pere Relats · <a href="privacy.html">Política de privadesa / Privacy policy</a></footer>
 
@@ -314,7 +394,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -323,11 +403,15 @@
     "https://www.googleapis.com/auth/calendar.events",                  // veure, crear, editar i esborrar esdeveniments
   ];
   const API = "https://www.googleapis.com/calendar/v3";
+  // Les tasques fan servir un permís a part, que només es demana en obrir la pestanya "Tasques"
+  const TASKS_SCOPE = "https://www.googleapis.com/auth/tasks";
+  const TASKS_API = "https://tasks.googleapis.com/tasks/v1";
   const $ = (s) => document.querySelector(s);
 
   let tokenClient = null, token = null, calendars = [], events = [];
   let view = "grid", weekOffset = 0, monthOffset = 0, gridStart = null;
-  let gridRolling = true, listStart = null;   // 5 setmanes: començar per la setmana actual; llista: començar en una data triada
+  let gridRolling = true, listStart = null;
+  let tab = "cal", tasksClient = null, tasksToken = null, tlists = [], curList = null, ttasks = [], tedit = null;   // pestanya "Tasques"   // 5 setmanes: començar per la setmana actual; llista: començar en una data triada
   const hidden = new Set(), expanded = new Set();
   const pop = $("#pop");
   let popTimer = null, pinned = false, popEl = null;
@@ -343,9 +427,20 @@
     $("#msg").innerHTML = text ? `<div class="${kind || ""}">${esc(text)}</div>` : "";
   }
 
+  // Només es veu alguna pestanya amb la sessió iniciada
+  function showTab() {
+    const on = !!token;
+    $("#tabs").hidden = !on;
+    $("#app").hidden = !(on && tab === "cal");
+    $("#tasks").hidden = !(on && tab === "tasks");
+    $("#tab-cal").setAttribute("aria-selected", String(tab === "cal"));
+    $("#tab-tasks").setAttribute("aria-selected", String(tab === "tasks"));
+  }
+
   function setSignedIn(on) {
     $("#login").hidden = on;
-    $("#app").hidden = !on;
+    if (!on) tab = "cal";
+    showTab();
     for (const id of ["#btn-refresh", "#btn-switch", "#btn-out"]) $(id).hidden = !on;
     if (!on) $("#who").textContent = "";
   }
@@ -381,8 +476,12 @@
 
   function signOut() {
     if (token) google.accounts.oauth2.revoke(token, () => {});
+    dropTasks();
     token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null;
     showMsg("");
+    hidePop(true);
+    for (const id of ["#events", "#cals", "#mini"]) $(id).innerHTML = "";   // no deixar dades de l'usuari a la pàgina
+    miniBase = null; rangeStart = null;
     setSignedIn(false);
   }
 
@@ -718,8 +817,220 @@
   }
 
   $("#btn-in").onclick = () => signIn("");
-  $("#btn-refresh").onclick = load;
-  $("#btn-switch").onclick = () => { if (token) google.accounts.oauth2.revoke(token, () => {}); signIn("select_account"); };
+  // ================= Pestanya "Tasques" (Google Tasks) =================
+  const enc = encodeURIComponent;
+  const dueDay = (t) => (t.due ? t.due.slice(0, 10) : "");   // la data límit de Google Tasks és només un dia
+  const dueIso = (day) => day + "T00:00:00.000Z";
+
+  async function tapi(path, params, opt) {
+    const url = TASKS_API + path + (params ? "?" + new URLSearchParams(params) : "");
+    const init = { headers: { Authorization: "Bearer " + tasksToken } };
+    if (opt) {
+      init.method = opt.method;
+      if (opt.body) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opt.body); }
+    }
+    const r = await fetch(url, init);
+    if (r.status === 401) { tasksToken = null; renderTasks(); throw new Error("La sessió de tasques ha caducat. Torna a donar accés."); }
+    if (!r.ok) {
+      let m = "Error " + r.status;
+      try { m = (await r.json()).error.message || m; } catch (_) {}
+      if (/has not been used|is disabled|accessNotConfigured/i.test(m)) m += " (cal activar la Google Tasks API al projecte de Google Cloud)";
+      throw new Error(m);
+    }
+    return r.status === 204 ? null : r.json();
+  }
+
+  // Permís de tasques (només es demana en obrir la pestanya i prémer el botó)
+  function onTasksToken(resp) {
+    if (resp.error) return showMsg("Google ha retornat un error: " + resp.error, "error");
+    if (!google.accounts.oauth2.hasGrantedAllScopes(resp, TASKS_SCOPE)) return showMsg("Cal acceptar el permís de tasques per veure aquesta pestanya.", "error");
+    tasksToken = resp.access_token;
+    loadTasks();
+  }
+  $("#t-grant").onclick = () => {
+    if (!tasksClient) {
+      tasksClient = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID, scope: TASKS_SCOPE, callback: onTasksToken,
+        error_callback: (e) => showMsg("No s'ha pogut obtenir el permís de tasques (" + (e.type || "error") + ").", "error"),
+      });
+    }
+    const hint = $("#who").textContent;
+    tasksClient.requestAccessToken(hint ? { prompt: "", hint } : { prompt: "" });
+  };
+
+  function dropTasks() {
+    if (tasksToken) google.accounts.oauth2.revoke(tasksToken, () => {});
+    tasksToken = null; tlists = []; curList = null; ttasks = []; tedit = null;
+    renderTasks();
+  }
+
+  async function fetchTasks() {
+    ttasks = [];
+    if (!curList) return;
+    let page = null, n = 0;
+    do {
+      const r = await tapi(`/lists/${enc(curList)}/tasks`, { showCompleted: "true", maxResults: "100", ...(page ? { pageToken: page } : {}) });
+      ttasks.push(...(r.items || []));
+      page = r.nextPageToken;
+    } while (page && ++n < 10);
+  }
+
+  async function loadTasks() {
+    if (!tasksToken) return renderTasks();
+    showMsg("Carregant tasques…");
+    try {
+      const ls = await tapi("/users/@me/lists", { maxResults: "100" });
+      tlists = ls.items || [];
+      if (!tlists.some((l) => l.id === curList)) curList = tlists.length ? tlists[0].id : null;
+      await fetchTasks();
+      showMsg("");
+    } catch (err) { showMsg(err.message, "error"); }
+    renderTasks();
+  }
+
+  function fmtDue(t) {
+    const d = parseDay(dueDay(t)), diff = dayDiff(d, midnight(new Date()));
+    if (diff === 0) return "Avui";
+    if (diff === 1) return "Demà";
+    if (diff === -1) return "Ahir";
+    return d.toLocaleDateString("ca", { weekday: "short", day: "numeric", month: "short", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+  }
+
+  function renderTasks() {
+    const on = !!tasksToken;
+    $("#t-connect").hidden = on;
+    $("#t-ui").hidden = !on;
+    $("#t-newlist-form").hidden = !on;
+    $("#t-lists").innerHTML = on
+      ? tlists.map((l) => `<li><button type="button" class="tl${l.id === curList ? " on" : ""}" data-tl="${esc(l.id)}">${esc(l.title || "(sense nom)")}</button></li>`).join("")
+      : "";
+    if (!on) {   // sense permís o sense sessió: no es conserva cap dada de tasques a la pàgina
+      $("#t-items").innerHTML = ""; $("#t-title").textContent = "Tasques"; $("#t-empty").hidden = true;
+      return;
+    }
+    const cur = tlists.find((l) => l.id === curList), today = midnight(new Date());
+    $("#t-title").textContent = cur ? cur.title : "Tasques";
+    $("#t-add").hidden = !curList;
+    // Pendents: primer les que tenen data límit (la més propera primer) i després la resta, en l'ordre de Google
+    const dueKey = (t) => dueDay(t) || "9999-99-99";
+    const pending = ttasks.filter((t) => t.status !== "completed").sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || (a.position || "").localeCompare(b.position || ""));
+    const done = ttasks.filter((t) => t.status === "completed").sort((a, b) => (b.completed || "").localeCompare(a.completed || ""));
+    $("#t-showdone-l").textContent = "Mostra completades (" + done.length + ")";
+    $("#t-clear").hidden = !done.length;
+    const row = (t, isDone) => {
+      const od = !isDone && dueDay(t) && dayDiff(parseDay(dueDay(t)), today) < 0;
+      return `<li class="trow${isDone ? " done" : ""}${od ? " od" : ""}"><input type="checkbox" data-tc="${esc(t.id)}"${isDone ? " checked" : ""} aria-label="Marca com a feta"><div class="tmain"><div class="ttitle">${esc(t.title || "(sense títol)")}</div>${t.notes ? `<div class="tnotes">${esc(t.notes)}</div>` : ""}${dueDay(t) ? `<span class="tdue">${esc(fmtDue(t))}</span>` : ""}</div><button type="button" class="sec" data-te="${esc(t.id)}">Edita</button></li>`;
+    };
+    const showDone = $("#t-showdone").checked;
+    $("#t-items").innerHTML = pending.map((t) => row(t, false)).join("") + (showDone ? done.map((t) => row(t, true)).join("") : "");
+    $("#t-empty").hidden = !!(pending.length || (showDone && done.length)) || !curList;
+  }
+
+  const taskPath = (t) => `/lists/${enc(curList)}/tasks/${enc(t.id)}`;
+
+  $("#tab-cal").onclick = () => { tab = "cal"; showTab(); };
+  $("#tab-tasks").onclick = () => {
+    tab = "tasks"; hidePop(true); showTab();
+    if (tasksToken && !tlists.length) loadTasks(); else renderTasks();
+  };
+  $("#t-showdone").onchange = () => renderTasks();
+
+  $("#t-lists").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-tl]");
+    if (!b || b.dataset.tl === curList) return;
+    curList = b.dataset.tl;
+    try { await fetchTasks(); showMsg(""); } catch (err) { showMsg(err.message, "error"); }
+    renderTasks();
+  });
+
+  $("#t-newlist-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const title = $("#t-newlist").value.trim();
+    if (!title) return;
+    try {
+      const l = await tapi("/users/@me/lists", null, { method: "POST", body: { title } });
+      tlists.push(l); curList = l.id; $("#t-newlist").value = "";
+      await fetchTasks(); showMsg("");
+    } catch (err) { showMsg(err.message, "error"); }
+    renderTasks();
+  };
+
+  $("#t-add").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const title = $("#t-new").value.trim(), due = $("#t-new-due").value;
+    if (!title || !curList) return;
+    const body = { title };
+    if (due) body.due = dueIso(due);
+    try {
+      ttasks.push(await tapi(`/lists/${enc(curList)}/tasks`, null, { method: "POST", body }));
+      $("#t-new").value = ""; $("#t-new-due").value = ""; showMsg("");
+    } catch (err) { showMsg(err.message, "error"); }
+    renderTasks();
+  };
+
+  // Marcar / desmarcar com a feta
+  $("#t-items").addEventListener("change", async (ev) => {
+    const cb = ev.target.closest("[data-tc]");
+    if (!cb) return;
+    const t = ttasks.find((x) => x.id === cb.dataset.tc);
+    if (!t) return;
+    const done = cb.checked;
+    try {
+      const upd = await tapi(taskPath(t), null, { method: "PATCH", body: done ? { status: "completed" } : { status: "needsAction", completed: null } });
+      Object.assign(t, upd);
+      if (!done) delete t.completed;
+      showMsg("");
+    } catch (err) { showMsg(err.message, "error"); }
+    renderTasks();
+  });
+
+  // Editar una tasca
+  const tdlg = $("#tdlg");
+  $("#t-items").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-te]");
+    if (!b) return;
+    const t = ttasks.find((x) => x.id === b.dataset.te);
+    if (!t) return;
+    tedit = t;
+    $("#td-title").value = t.title || ""; $("#td-notes").value = t.notes || ""; $("#td-due").value = dueDay(t);
+    $("#td-err").hidden = true;
+    tdlg.showModal();
+  });
+  $("#td").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const title = $("#td-title").value.trim(), due = $("#td-due").value;
+    const fail = (m) => { $("#td-err").textContent = m; $("#td-err").hidden = false; };
+    if (!title) return fail("El títol és obligatori.");
+    $("#td-save").disabled = true;
+    try {
+      const upd = await tapi(taskPath(tedit), null, { method: "PATCH", body: { title, notes: $("#td-notes").value, due: due ? dueIso(due) : null } });   // due: null treu la data límit
+      Object.assign(tedit, upd);
+      if (!due) delete tedit.due;
+      if (!$("#td-notes").value) delete tedit.notes;
+      tdlg.close(); showMsg(""); renderTasks();
+    } catch (err) { fail(err.message); }
+    finally { $("#td-save").disabled = false; }
+  };
+  $("#td-del").onclick = async () => {
+    if (!tedit || !confirm("Segur que vols esborrar aquesta tasca?")) return;
+    try {
+      await tapi(taskPath(tedit), null, { method: "DELETE" });
+      ttasks = ttasks.filter((x) => x !== tedit);
+      tdlg.close(); showMsg(""); renderTasks();
+    } catch (err) { $("#td-err").textContent = err.message; $("#td-err").hidden = false; }
+  };
+  $("#td-cancel").onclick = () => tdlg.close();
+
+  // Esborrar les tasques completades de la llista
+  $("#t-clear").onclick = async () => {
+    if (!curList || !confirm("Segur que vols esborrar les tasques completades d'aquesta llista?")) return;
+    try { await tapi(`/lists/${enc(curList)}/clear`, null, { method: "POST" }); await fetchTasks(); showMsg(""); }
+    catch (err) { showMsg(err.message, "error"); }
+    renderTasks();
+  };
+
+  $("#btn-refresh").onclick = () => (tab === "tasks" && tasksToken ? loadTasks() : load());
+  $("#btn-switch").onclick = () => { if (token) google.accounts.oauth2.revoke(token, () => {}); dropTasks(); signIn("select_account"); };
   $("#btn-out").onclick = signOut;
   $("#days").onchange = load;
 
