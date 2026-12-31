@@ -57,7 +57,16 @@
   main { display:grid; grid-template-columns:240px 1fr; gap:1.25rem; padding:1.25rem 1.5rem; align-items:start; }
   @media (max-width:700px) { main { grid-template-columns:1fr; padding:1rem; } }
   ul { list-style:none; margin:0; padding:0; }
-  .cal label { display:flex; gap:.6rem; align-items:center; padding:.4rem 0; cursor:pointer; }
+  .cal { display:flex; align-items:center; gap:.5rem; }
+  .cal label { flex:1; min-width:0; display:flex; gap:.6rem; align-items:center; padding:.4rem 0; cursor:pointer; }
+  /* Cercle de color del calendari: un element visible (cswatch) amb el selector de color transparent a sobre (cinput) */
+  .cwrap { position:relative; flex:none; width:20px; height:20px; cursor:pointer; }
+  .cswatch { display:block; width:100%; height:100%; border-radius:50%; box-shadow:0 0 0 2px var(--card), 0 0 0 3px var(--line); transition:transform .1s, box-shadow .1s; }
+  .cwrap:hover .cswatch, .cwrap:focus-within .cswatch { transform:scale(1.15); box-shadow:0 0 0 2px var(--card), 0 0 0 3px var(--accent); }
+  .cinput { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; opacity:0; cursor:pointer; }
+  .creset { background:transparent; color:var(--muted); padding:0 .35rem; font-size:.95rem; }
+  .creset:hover { color:var(--accent); }
+  #colors-reset { margin-top:.25rem; padding:.25rem .7rem; font-size:.8rem; }
   .dot { width:12px; height:12px; border-radius:50%; flex:none; }
   .head { display:flex; justify-content:space-between; align-items:center; gap:1rem; }
   .day { margin:1.25rem 0 .25rem; font-weight:700; text-transform:capitalize; }
@@ -185,7 +194,7 @@
   <h2>Calendaris Pere Relats</h2>
   <p>Aplicació web per consultar i gestionar els teus calendaris de Google Calendar.</p>
   <button id="btn-in">Entra amb Google</button>
-  <p class="muted small">En entrar, Google et demanarà permís perquè l'aplicació vegi la llista dels teus calendaris i vegi i editi els seus esdeveniments. Les dades es carreguen directament al teu navegador: aquesta pàgina no té servidor, no desa res i no ho comparteix amb ningú. <a href="privacy.html">Política de privadesa</a></p>
+  <p class="muted small">En entrar, Google et demanarà permís perquè l'aplicació vegi la llista dels teus calendaris i vegi i editi els seus esdeveniments. Les dades es carreguen directament al teu navegador: aquesta pàgina no té servidor i no ho comparteix amb ningú; només desa al teu navegador els colors que triïs per als calendaris. <a href="privacy.html">Política de privadesa</a></p>
   <div class="about">
     <h3>Què pots fer-hi</h3>
     <ul>
@@ -209,6 +218,8 @@
     <div id="mini" class="mini" aria-label="Calendari per anar a un dia"></div>
     <h2>Calendaris</h2>
     <ul id="cals"></ul>
+    <p class="muted small">Per canviar el color d'un calendari, clica el seu cercle de color. El color es desa només en aquest navegador; no es canvia a Google.</p>
+    <button type="button" id="colors-reset" class="sec" hidden>Restaura tots els colors</button>
   </aside>
   <section class="card">
     <div class="head">
@@ -394,7 +405,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -411,6 +422,8 @@
   let tokenClient = null, token = null, calendars = [], events = [];
   let view = "grid", weekOffset = 0, monthOffset = 0, gridStart = null;
   let gridRolling = true, listStart = null;
+  const COLORS_KEY = "calendaris.colors.v1";   // localStorage del navegador de l'usuari: només {id de calendari: color}
+  let colorOverride = loadColors(), keepSidebar = false;   // colors triats per l'usuari: es desen només en aquest navegador, mai a Google ni a cap servidor
   let tab = "cal", tasksClient = null, tasksToken = null, tlists = [], curList = null, ttasks = [], tedit = null;   // pestanya "Tasques"   // 5 setmanes: començar per la setmana actual; llista: començar en una data triada
   const hidden = new Set(), expanded = new Set();
   const pop = $("#pop");
@@ -422,6 +435,28 @@
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const safeColor = (c) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : "#888888");
+  // Color d'un calendari: el que l'usuari hagi triat en aquesta sessió o, si no, el de Google
+  const colorOf = (c) => safeColor(colorOverride[c.id] || c.backgroundColor);
+
+  // Llegeix els colors desats al navegador; ignora qualsevol cosa que no sigui un color #rrggbb
+  function loadColors() {
+    const out = {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(COLORS_KEY) || "{}");
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        for (const [id, col] of Object.entries(raw).slice(0, 500)) {
+          if (id.length <= 300 && typeof col === "string" && /^#[0-9a-f]{6}$/i.test(col)) out[id] = col.toLowerCase();
+        }
+      }
+    } catch (_) { /* sense emmagatzematge o dades il·legibles: es comença sense colors */ }
+    return out;
+  }
+  function saveColors() {
+    try {
+      if (Object.keys(colorOverride).length) localStorage.setItem(COLORS_KEY, JSON.stringify(colorOverride));
+      else localStorage.removeItem(COLORS_KEY);
+    } catch (_) { /* si el navegador no ho permet, els colors només duren mentre la pàgina és oberta */ }
+  }
 
   function showMsg(text, kind) {
     $("#msg").innerHTML = text ? `<div class="${kind || ""}">${esc(text)}</div>` : "";
@@ -477,7 +512,7 @@
   function signOut() {
     if (token) google.accounts.oauth2.revoke(token, () => {});
     dropTasks();
-    token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null;
+    token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null; colorOverride = loadColors();
     showMsg("");
     hidePop(true);
     for (const id of ["#events", "#cals", "#mini"]) $(id).innerHTML = "";   // no deixar dades de l'usuari a la pàgina
@@ -597,7 +632,7 @@
 
       html += `<div class="cell${t === todayT ? " today" : ""}${canNew ? " can-new" : ""}"${canNew ? ` data-new="${t}"` : ""}><div class="dn">${esc(label)}</div>`;
       for (const { e, span } of shown) {
-        const col = safeColor(e._cal.backgroundColor);
+        const col = colorOf(e._cal);
         const time = e.start.dateTime && span[0].getTime() === t ? hm(e.start.dateTime) + " " : "";
         const name = e.summary || "(sense títol)";
         html += `<span class="chip${editAllowed && canEditEvent(e) ? "" : " ro"}" tabindex="0" data-ev="${e._i}" style="background:${col};color:${textOn(col)}">${esc(time + name)}</span>`;
@@ -631,7 +666,7 @@
   }
 
   function popHTML(e) {
-    const cal = e._cal, col = safeColor(cal.backgroundColor);
+    const cal = e._cal, col = colorOf(cal);
     const desc = plain(e.description);
     const links = [];
     if ((e.hangoutLink || "").startsWith("https://meet.google.com/")) {
@@ -729,7 +764,7 @@
         .filter((x) => x.span[0].getTime() <= t && t <= x.span[1].getTime());
       html += `<div class="tg-ad${canNew ? " can-new" : ""}"${canNew ? ` data-new="${t}"` : ""}>`;
       for (const { e } of list) {
-        const col = safeColor(e._cal.backgroundColor);
+        const col = colorOf(e._cal);
         html += `<span class="chip${ro(e)}" tabindex="0" data-ev="${e._i}" style="background:${col};color:${textOn(col)}">${esc(e.summary || "(sense títol)")}</span>`;
       }
       html += "</div>";
@@ -753,7 +788,7 @@
       layoutDay(segs);
       html += `<div class="tcol${t === todayT ? " today" : ""}${canNew ? " can-new" : ""}"${canNew ? ` data-hnew="${t}"` : ""}>`;
       for (const sg of segs) {
-        const col = safeColor(sg.e._cal.backgroundColor), w = 100 / sg.n;
+        const col = colorOf(sg.e._cal), w = 100 / sg.n;
         const top = sg.s / 60 * HOUR_H, h = Math.max((sg.en - sg.s) / 60 * HOUR_H - 2, 16);
         const range = h >= 34 && sg.first ? `<div>${esc(hm(new Date(sg.e.start.dateTime)))}–${esc(hm(new Date(sg.e.end.dateTime)))}</div>` : "";
         html += `<div class="tb${ro(sg.e)}" tabindex="0" data-ev="${sg.e._i}" style="top:${top}px;height:${h}px;left:${sg.col * w}%;width:calc(${w}% - 2px);background:${col};color:${textOn(col)}"><b>${esc(sg.e.summary || "(sense títol)")}</b>${range}</div>`;
@@ -768,12 +803,19 @@
     hidePop(true);
     renderMini();
     $("#btn-new").hidden = !(editAllowed && calendars.some(canWrite));
-    $("#cals").innerHTML = calendars.map((c, i) => `
-      <li class="cal"><label>
-        <input type="checkbox" data-i="${i}" ${hidden.has(c.id) ? "" : "checked"}>
-        <span class="dot" style="background:${safeColor(c.backgroundColor)}"></span>
-        <span>${esc(c.summaryOverride || c.summary)}${canWrite(c) ? "" : ' <span class="muted small">(només lectura)</span>'}</span>
-      </label></li>`).join("") || '<li class="muted">No tens cap calendari activat.</li>';
+    $("#colors-reset").hidden = !Object.keys(colorOverride).length;
+    if (!keepSidebar) $("#cals").innerHTML = calendars.map((c, i) => `
+      <li class="cal">
+        <span class="cwrap" title="Clica per canviar el color d'aquest calendari">
+          <span class="cswatch" style="background:${colorOf(c)}"></span>
+          <input type="color" class="cinput" data-cc="${i}" value="${colorOf(c)}" aria-label="Color del calendari ${esc(c.summaryOverride || c.summary)}">
+        </span>
+        <label>
+          <input type="checkbox" data-i="${i}" ${hidden.has(c.id) ? "" : "checked"}>
+          <span>${esc(c.summaryOverride || c.summary)}${canWrite(c) ? "" : ' <span class="muted small">(només lectura)</span>'}</span>
+        </label>
+        ${colorOverride[c.id] ? `<button type="button" class="creset" data-cr="${i}" title="Torna al color de Google" aria-label="Restaura el color de Google">↺</button>` : ""}
+      </li>`).join("") || '<li class="muted">No tens cap calendari activat.</li>';
 
     $("#ev-title").textContent = view !== "list" ? gridTitle() : (listStart ? "Esdeveniments des del " + listStart.toLocaleDateString("ca") : "Propers esdeveniments");
     if (view !== "list") {
@@ -807,7 +849,7 @@
       const link = (e.htmlLink || "").startsWith("https://www.google.com/calendar")
         ? ` · <a href="${esc(e.htmlLink)}" target="_blank" rel="noopener">Obre</a>` : "";
       html += `<div class="ev${editAllowed && canEditEvent(e) ? "" : " ro"}" tabindex="0" data-ev="${e._i}">
-        <span class="bar" style="background:${safeColor(e._cal.backgroundColor)}"></span>
+        <span class="bar" style="background:${colorOf(e._cal)}"></span>
         <span class="when">${esc(when)}</span>
         <div><div class="title">${esc(e.summary || "(sense títol)")}</div>
         <div class="meta">${esc(e._cal.summaryOverride || e._cal.summary)}${e.location ? " · " + esc(e.location) : ""}${link}</div></div>
@@ -1030,7 +1072,7 @@
   };
 
   $("#btn-refresh").onclick = () => (tab === "tasks" && tasksToken ? loadTasks() : load());
-  $("#btn-switch").onclick = () => { if (token) google.accounts.oauth2.revoke(token, () => {}); dropTasks(); signIn("select_account"); };
+  $("#btn-switch").onclick = () => { if (token) google.accounts.oauth2.revoke(token, () => {}); dropTasks(); colorOverride = loadColors(); signIn("select_account"); };
   $("#btn-out").onclick = signOut;
   $("#days").onchange = load;
 
@@ -1840,6 +1882,23 @@
     hidePop(true);
     if (e) openForm(e);
   });
+  // Canvi de color d'un calendari: només en memòria (no es toca res a Google)
+  $("#cals").addEventListener("input", (ev) => {
+    const t = ev.target, i = t.dataset && t.dataset.cc;
+    if (i === undefined) return;
+    const c = calendars[+i];
+    if (!c) return;
+    colorOverride[c.id] = t.value;
+    if (t.previousElementSibling && t.previousElementSibling.style) t.previousElementSibling.style.background = colorOf(c);   // el cercle segueix el color en directe
+    keepSidebar = true; render(); keepSidebar = false;   // no es refà la llista, perquè no es tanqui el selector de color mentre s'arrossega
+  });
+  $("#cals").addEventListener("change", (ev) => { if (ev.target.dataset && ev.target.dataset.cc !== undefined) { saveColors(); render(); } });   // en tancar el selector es desa al navegador i es refà la llista (apareix el botó de restaurar)
+  $("#cals").addEventListener("click", (ev) => {
+    const b = ev.target.closest && ev.target.closest("[data-cr]");
+    const c = b && calendars[+b.dataset.cr];
+    if (c) { delete colorOverride[c.id]; saveColors(); render(); }
+  });
+  $("#colors-reset").onclick = () => { colorOverride = {}; saveColors(); render(); };   // esborra tots els colors desats en aquest navegador
   $("#cals").onchange = (ev) => {
     const c = calendars[+ev.target.dataset.i];
     if (!c) return;
