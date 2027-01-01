@@ -199,7 +199,7 @@
     <h3>Què pots fer-hi</h3>
     <ul>
       <li>Veure els esdeveniments dels calendaris que tens activats, en vista d'una setmana, de 5 setmanes o en llista, amb el color de cada calendari.</li>
-      <li>Consultar el detall de cada esdeveniment: hora, lloc, descripció i enllaços, qui l'ha creat i qui l'ha editat per última vegada des d'aquesta web.</li>
+      <li>Consultar el detall de cada esdeveniment: hora, lloc, descripció i enllaços.</li>
       <li>Crear, editar i esborrar esdeveniments, incloses les repeticions (diàries, setmanals, mensuals, anuals i personalitzades), als calendaris on tens permís d'edició.</li>
       <li>Opcionalment, a la pestanya «Tasques», veure i gestionar les teves tasques de Google Tasks: crear-les, editar-les, completar-les i esborrar-les.</li>
     </ul>
@@ -405,7 +405,7 @@
 <script>
   // ====== CONFIGURACIÓ: enganxa aquí el teu ID de client de Google Cloud ======
   // (L'ID de client no és secret. Mai no hi posis el "secret de client".)
-  const CLIENT_ID = "419710279198-q9va8acipt65pbiifm7ppulofh5q326e.apps.googleusercontent.com";
+  const CLIENT_ID = "EL-TEU-ID-DE-CLIENT.apps.googleusercontent.com";
   // ============================================================================
 
   // Lectura de calendaris + edició d'esdeveniments (sense tocar la configuració dels calendaris)
@@ -422,7 +422,6 @@
   let tokenClient = null, token = null, calendars = [], events = [];
   let view = "grid", weekOffset = 0, monthOffset = 0, gridStart = null;
   let gridRolling = true, listStart = null;
-  let userEmail = "", userName = "";   // qui és l'usuari de la sessió (per signar les edicions)
   const COLORS_KEY = "calendaris.colors.v1";   // localStorage del navegador de l'usuari: només {id de calendari: color}
   let colorOverride = loadColors(), keepSidebar = false;   // colors triats per l'usuari: es desen només en aquest navegador, mai a Google ni a cap servidor
   let tab = "cal", tasksClient = null, tasksToken = null, tlists = [], curList = null, ttasks = [], tedit = null;   // pestanya "Tasques"   // 5 setmanes: començar per la setmana actual; llista: començar en una data triada
@@ -513,7 +512,7 @@
   function signOut() {
     if (token) google.accounts.oauth2.revoke(token, () => {});
     dropTasks();
-    token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null; colorOverride = loadColors(); userEmail = ""; userName = "";
+    token = null; calendars = []; events = []; hidden.clear(); expanded.clear(); weekOffset = 0; monthOffset = 0; gridRolling = true; listStart = null; colorOverride = loadColors();
     showMsg("");
     hidePop(true);
     for (const id of ["#events", "#cals", "#mini"]) $(id).innerHTML = "";   // no deixar dades de l'usuari a la pàgina
@@ -545,7 +544,7 @@
     try {
       const list = await api("/users/me/calendarList", { maxResults: 250 });
       const primary = list.items.find((c) => c.primary);
-      if (primary) { $("#who").textContent = primary.id; userEmail = primary.id; }
+      if (primary) $("#who").textContent = primary.id;
 
       // Només els calendaris "activats" (marcats com a visibles a Google Calendar)
       calendars = list.items.filter((c) => c.selected);
@@ -573,8 +572,6 @@
           .catch(() => { failed++; return []; })
       ));
       events = results.flat().sort((a, b) => startMs(a) - startMs(b));
-      const mine = events.find((e) => e.creator && e.creator.self && e.creator.displayName);   // el nom de l'usuari, si Google el dona
-      if (mine) userName = mine.creator.displayName;
       events.forEach((e, i) => { e._i = i; });
       render();
       showMsg(failed ? `No s'han pogut carregar ${failed} calendari(s).` : "", failed ? "error" : "");
@@ -668,44 +665,6 @@
       : `${df(a)} ${t(a)} – ${df(b)} ${t(b)}`;
   }
 
-  // ----- Autoria: qui ha creat i qui ha editat un esdeveniment -----
-  // Google només diu qui l'ha CREAT (creator) i qui l'organitza; no diu qui l'ha modificat. Per això, quan s'edita des d'aquesta web,
-  // es desa el nom de qui edita a l'esdeveniment (extendedProperties.shared) i aquí es mostra.
-  const whoShort = (p) => (p ? (p.displayName || p.email || "") : "");
-  const whoFull = (p) => {
-    if (!p) return "";
-    const base = p.displayName ? (p.email ? `${p.displayName} (${p.email})` : p.displayName) : (p.email || "");
-    return base && p.self ? base + " · tu" : base;
-  };
-  const fmtStamp = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleString("ca", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
-  const editedBy = (e) => {
-    const sh = e.extendedProperties && e.extendedProperties.shared;
-    return sh && sh.calEditedBy ? { by: String(sh.calEditedBy).slice(0, 200), at: sh.calEditedAt || "" } : null;
-  };
-
-  function authorLines(e) {
-    const out = [], cr = whoFull(e.creator), ed = editedBy(e);
-    if (cr) out.push("Creat per " + cr + (e.created && fmtStamp(e.created) ? " · " + fmtStamp(e.created) : ""));
-    if (e.organizer && e.creator && e.organizer.email && e.organizer.email !== e.creator.email) out.push("Organitzat per " + whoFull(e.organizer));
-    if (ed) out.push("Editat per " + ed.by + (fmtStamp(ed.at) ? " · " + fmtStamp(ed.at) : "") + " (des d'aquesta web)");
-    if (e.updated && (!e.created || Math.abs(Date.parse(e.updated) - Date.parse(e.created)) > 60000)) out.push("Última modificació: " + fmtStamp(e.updated));
-    return out;
-  }
-  // Resum per a la vista de llista: "Creat per X · editat per Y"
-  function authorShort(e) {
-    const ed = editedBy(e), cr = whoShort(e.creator);
-    const txt = [cr ? "Creat per " + cr : "", ed ? "editat per " + ed.by : ""].filter(Boolean).join(" · ");
-    return txt ? " · " + esc(txt) : "";
-  }
-  // Signa l'edició: desa qui edita i quan a l'esdeveniment (només es fa en editar des d'aquesta web)
-  function stampEditor(ev) {
-    const by = (userName && userEmail ? `${userName} (${userEmail})` : (userName || userEmail)).slice(0, 200);
-    if (!by) return ev;
-    const ext = ev.extendedProperties || {};
-    ev.extendedProperties = { ...ext, shared: { ...(ext.shared || {}), calEditedBy: by, calEditedAt: new Date().toISOString() } };
-    return ev;
-  }
-
   function popHTML(e) {
     const cal = e._cal, col = colorOf(cal);
     const desc = plain(e.description);
@@ -720,7 +679,6 @@
       <div class="pm">${esc(whenText(e))}</div>
       <div class="pm">${esc(cal.summaryOverride || cal.summary)}</div>
       ${e.location ? `<div class="pm">Lloc: ${esc(e.location)}</div>` : ""}
-      ${authorLines(e).map((l) => `<div class="pm">${esc(l)}</div>`).join("")}
       ${desc ? `<div class="pd">${esc(desc.length > 800 ? desc.slice(0, 800) + "…" : desc)}</div>` : ""}
       ${editAllowed && canEditEvent(e) ? `<div class="pl"><button class="sec" data-edit="${e._i}">Edita</button></div>` : ""}
       ${links.length ? `<div class="pl">${links.join(" · ")}</div>` : ""}`;
@@ -894,7 +852,7 @@
         <span class="bar" style="background:${colorOf(e._cal)}"></span>
         <span class="when">${esc(when)}</span>
         <div><div class="title">${esc(e.summary || "(sense títol)")}</div>
-        <div class="meta">${esc(e._cal.summaryOverride || e._cal.summary)}${e.location ? " · " + esc(e.location) : ""}${authorShort(e)}${link}</div></div>
+        <div class="meta">${esc(e._cal.summaryOverride || e._cal.summary)}${e.location ? " · " + esc(e.location) : ""}${link}</div></div>
       </div>`;
     }
     $("#events").innerHTML = html || '<p class="muted">No hi ha esdeveniments en aquest interval.</p>';
@@ -1114,7 +1072,7 @@
   };
 
   $("#btn-refresh").onclick = () => (tab === "tasks" && tasksToken ? loadTasks() : load());
-  $("#btn-switch").onclick = () => { if (token) google.accounts.oauth2.revoke(token, () => {}); dropTasks(); colorOverride = loadColors(); userEmail = ""; userName = ""; signIn("select_account"); };
+  $("#btn-switch").onclick = () => { if (token) google.accounts.oauth2.revoke(token, () => {}); dropTasks(); colorOverride = loadColors(); signIn("select_account"); };
   $("#btn-out").onclick = signOut;
   $("#days").onchange = load;
 
@@ -1889,7 +1847,7 @@
           f.start.timeZone = cur.start.timeZone;
           f.end.timeZone = (cur.end && cur.end.timeZone) || cur.start.timeZone;
         }
-        await api(evPath(editing), null, { method: "PUT", body: stampEditor(applyFields(cur, f)) });
+        await api(evPath(editing), null, { method: "PUT", body: applyFields(cur, f) });
       } else {
         await api(`/calendars/${encodeURIComponent($("#f-cal").value)}/events`, null,
           { method: "POST", body: applyFields({}, f) });
